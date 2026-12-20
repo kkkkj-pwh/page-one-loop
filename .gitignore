@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Secrets & local config
+.env
+.env.local
+
+# Generated benchmark output
+results.json
+
+# Demo video (uploaded separately)
+demo.mp4
+demo.mp4
+.venv/
+results.json
