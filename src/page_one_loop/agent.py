@@ -41,6 +41,20 @@ _USER_PROMPT = (
 )
 
 
+def _make_tool_message(
+    content: str,
+    *,
+    name: str,
+    tool_call_id: str | None,
+) -> dict[str, Any]:
+    """Build a tool observation message, adding OpenAI ID/name when available."""
+    message: dict[str, Any] = {"role": "tool", "content": content}
+    if tool_call_id is not None:
+        message["tool_call_id"] = tool_call_id
+        message["name"] = name
+    return message
+
+
 @dataclass(frozen=True)
 class RunMetrics:
     """Measured telemetry and outcome metrics for a single agent run."""
@@ -100,7 +114,7 @@ class ArchivistAgent:
         self.tracer.set_conversation_id(conversation_id)
 
         system_prompt = _AFTER_SYSTEM_PROMPT if is_after else _BEFORE_SYSTEM_PROMPT
-        messages: list[dict[str, str]] = [
+        messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": _USER_PROMPT},
         ]
@@ -178,6 +192,12 @@ class ArchivistAgent:
                     total_output_tokens += decision.output_tokens
                     token_count_source = decision.token_count_source
 
+                    assistant_message = (
+                        decision.assistant_message
+                        if decision.assistant_message is not None
+                        else {"role": "assistant", "content": decision.raw_output}
+                    )
+
                     chat_span.set_attributes(
                         {
                             "gen_ai.response.model": decision.response_model,
@@ -185,14 +205,14 @@ class ArchivistAgent:
                             "gen_ai.usage.output_tokens": decision.output_tokens,
                             "gen_ai.usage.total_tokens": decision.total_tokens,
                             "gen_ai.output.messages": safe_json(
-                                [{"role": "assistant", "content": decision.raw_output}],
+                                [assistant_message],
                                 max_bytes=MAX_ATTRIBUTE_BYTES,
                             ),
                             "archivist.token_count_source": decision.token_count_source,
                         }
                     )
 
-                messages.append({"role": "assistant", "content": decision.raw_output})
+                messages.append(assistant_message)
 
                 if isinstance(decision.action, FinalSummaryAction):
                     summary = decision.action.text
@@ -203,6 +223,7 @@ class ArchivistAgent:
                 assert isinstance(decision.action, ToolCallAction)
                 tool_args = decision.action.arguments
                 tool_name = decision.action.tool_name or TOOL_NAME
+                tool_call_id = decision.action.tool_call_id
                 cursor_sent_raw = tool_args.get("cursor")
                 cursor_sent = (
                     cursor_sent_raw if isinstance(cursor_sent_raw, str) else None
@@ -253,15 +274,16 @@ class ArchivistAgent:
                         )
                         tool_span.set_error("ToolArgumentError", str(exc))
                         messages.append(
-                            {
-                                "role": "tool",
-                                "content": json.dumps(
+                            _make_tool_message(
+                                json.dumps(
                                     {
                                         "error": str(exc),
                                         "invalid_args": list(exc.invalid_args),
                                     }
                                 ),
-                            }
+                                name=tool_name,
+                                tool_call_id=tool_call_id,
+                            )
                         )
                         if is_after and stalled_turns >= cfg.circuit_breaker_threshold:
                             circuit_breaker_trips += 1
@@ -349,7 +371,11 @@ class ArchivistAgent:
 
                     next_cursor = result.next_cursor
                     messages.append(
-                        {"role": "tool", "content": tool_output_for_context}
+                        _make_tool_message(
+                            tool_output_for_context,
+                            name=tool_name,
+                            tool_call_id=tool_call_id,
+                        )
                     )
 
                     if is_after and stalled_turns >= cfg.circuit_breaker_threshold:

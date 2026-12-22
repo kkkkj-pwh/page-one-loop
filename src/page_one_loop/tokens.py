@@ -11,9 +11,10 @@ Algorithm (BPE proxy):
 
 from __future__ import annotations
 
+import json
 import math
 import re
-from typing import Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 _CHUNK_PATTERN = re.compile(r"\w+|[^\w\s]")
 _MESSAGE_FRAMING_TOKENS = 4
@@ -34,18 +35,34 @@ def estimate_text_tokens(text: str) -> int:
     return total
 
 
-def estimate_message_tokens(message: Mapping[str, str]) -> int:
+def estimate_message_tokens(message: Mapping[str, Any]) -> int:
     """Estimate token count for one chat message including framing overhead."""
     role = str(message.get("role", ""))
-    content = str(message.get("content", ""))
-    return (
+    raw_content = message.get("content")
+    content = "" if raw_content is None else str(raw_content)
+    total = (
         _MESSAGE_FRAMING_TOKENS
         + estimate_text_tokens(role)
         + estimate_text_tokens(content)
     )
+    name = message.get("name")
+    if name:
+        total += estimate_text_tokens(str(name))
+    tool_call_id = message.get("tool_call_id")
+    if tool_call_id:
+        total += estimate_text_tokens(str(tool_call_id))
+    tool_calls = message.get("tool_calls")
+    if tool_calls:
+        serialized_calls = (
+            tool_calls
+            if isinstance(tool_calls, str)
+            else json.dumps(tool_calls, separators=(",", ":"))
+        )
+        total += estimate_text_tokens(serialized_calls)
+    return total
 
 
-def estimate_chat_input_tokens(messages: Sequence[Mapping[str, str]]) -> int:
+def estimate_chat_input_tokens(messages: Sequence[Mapping[str, Any]]) -> int:
     """Estimate prompt tokens for a serialized sequence of chat messages."""
     return sum(estimate_message_tokens(m) for m in messages) + _ASSISTANT_PRIMER_TOKENS
 

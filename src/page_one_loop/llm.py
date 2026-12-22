@@ -6,7 +6,7 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, Sequence
+from typing import Any, Literal, Mapping, Protocol, Sequence
 
 from .config import RunConfig, RunMode
 from .tokens import estimate_chat_input_tokens, estimate_output_tokens
@@ -24,6 +24,7 @@ class ToolCallAction:
 
     tool_name: str
     arguments: dict[str, Any]
+    tool_call_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class PlannerDecision:
     provider_name: str
     request_model: str
     response_model: str
+    assistant_message: dict[str, Any] | None = None
 
 
 class Planner(Protocol):
@@ -59,7 +61,7 @@ class Planner(Protocol):
 
     def decide(
         self,
-        messages: Sequence[dict[str, str]],
+        messages: Sequence[Mapping[str, Any]],
         *,
         mode: RunMode,
         next_cursor: str | None,
@@ -86,7 +88,7 @@ class LocalDeterministicPlanner:
 
     def decide(
         self,
-        messages: Sequence[dict[str, str]],
+        messages: Sequence[Mapping[str, Any]],
         *,
         mode: RunMode,
         next_cursor: str | None,
@@ -157,10 +159,11 @@ class StdlibOpenAIPlanner:
         self._endpoint = f"{base_url.rstrip('/')}/chat/completions"
         self.model_name = model_name
         self._timeout = timeout
+        self._call_seq = 0
 
     def decide(
         self,
-        messages: Sequence[dict[str, str]],
+        messages: Sequence[Mapping[str, Any]],
         *,
         mode: RunMode,  # noqa: ARG002 - mode encoded in prompt & tool_schema
         next_cursor: str | None,  # noqa: ARG002 - model reads cursor from messages
@@ -205,21 +208,61 @@ class StdlibOpenAIPlanner:
         response_model = str(body.get("model") or self.model_name)
 
         if tool_calls:
-            fn = tool_calls[0].get("function") or {}
+            first_call = tool_calls[0]
+            fn = first_call.get("function") or {}
             tool_name = str(fn.get("name") or TOOL_NAME)
-            raw_args = fn.get("arguments") or "{}"
-            parsed_args = (
-                json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            raw_id = first_call.get("id")
+            if isinstance(raw_id, str) and raw_id.strip():
+                call_id = raw_id.strip()
+            else:
+                self._call_seq += 1
+                call_id = f"call_{self._call_seq}"
+            raw_args = fn.get("arguments")
+            if isinstance(raw_args, str):
+                args_str = raw_args if raw_args.strip() else "{}"
+                parsed_args = json.loads(args_str)
+            elif isinstance(raw_args, dict):
+                parsed_args = dict(raw_args)
+                args_str = json.dumps(parsed_args)
+            elif raw_args is None:
+                parsed_args = {}
+                args_str = "{}"
+            else:
+                raise ValueError(
+                    f"Unsupported tool call arguments type: {type(raw_args).__name__}"
+                )
+
+            normalized_fn = dict(fn)
+            normalized_fn["name"] = tool_name
+            normalized_fn["arguments"] = args_str
+
+            # Keep only the single executed call so assistant.tool_calls stays 1:1
+            # with the following role="tool" message required by OpenAI/Gemini.
+            normalized_tc = dict(first_call)
+            normalized_tc["id"] = call_id
+            normalized_tc["type"] = str(first_call.get("type") or "function")
+            normalized_tc["function"] = normalized_fn
+
+            raw_content = message.get("content")
+            content_value: str | None = (
+                raw_content if isinstance(raw_content, str) and raw_content else None
             )
+            assistant_message: dict[str, Any] = {
+                "role": "assistant",
+                "content": content_value,
+                "tool_calls": [normalized_tc],
+            }
             action: PlannerAction = ToolCallAction(
                 tool_name=tool_name,
                 arguments=parsed_args,
+                tool_call_id=call_id,
             )
-            raw_output = json.dumps({"role": "assistant", "tool_calls": tool_calls})
+            raw_output = json.dumps(assistant_message)
         else:
             content = str(message.get("content") or "").strip()
+            assistant_message = {"role": "assistant", "content": content}
             action = FinalSummaryAction(text=content)
-            raw_output = json.dumps({"role": "assistant", "content": content})
+            raw_output = json.dumps(assistant_message)
 
         usage = body.get("usage") or {}
         prompt_tokens = usage.get("prompt_tokens")
@@ -245,6 +288,7 @@ class StdlibOpenAIPlanner:
             provider_name=self.provider_name,
             request_model=self.model_name,
             response_model=response_model,
+            assistant_message=assistant_message,
         )
 
 
