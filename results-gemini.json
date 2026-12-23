@@ -1,0 +1,67 @@
+{
+  "generated_at": "2026-12-22T17:19:15.316909+00:00",
+  "parameters": {
+    "mode": "both",
+    "seed": 42,
+    "dataset_size": 30,
+    "page_size": 5,
+    "max_steps": 20,
+    "circuit_breaker_threshold": 2
+  },
+  "planner": {
+    "provider_name": "openai-compatible",
+    "model_name": "gemini-3.5-flash-lite",
+    "token_count_source": "provider"
+  },
+  "sentry_enabled": true,
+  "runs": {
+    "before": {
+      "mode": "before",
+      "conversation_id": "page-one-loop-before-80db1f8e",
+      "provider_name": "openai-compatible",
+      "model_name": "gemini-3.5-flash-lite",
+      "token_count_source": "provider",
+      "dataset_size": 30,
+      "page_size": 5,
+      "max_steps": 20,
+      "completed": true,
+      "stop_reason": "completed",
+      "tool_calls": 1,
+      "model_calls": 2,
+      "unique_entries": 30,
+      "duplicate_entries": 0,
+      "input_tokens": 6532,
+      "output_tokens": 238,
+      "total_tokens": 6770,
+      "max_context_chars": 32064,
+      "ignored_arg_calls": 0,
+      "circuit_breaker_trips": 0,
+      "wall_time_ms": 12827.85,
+      "summary": "All 30 release notes have been successfully retrieved and archived.\n\n### Concise Summary of Archived Release Notes\n\n* **Total Count:** 30 release notes (`rn-001` through `rn-030`), covering versions from `v2.0.0` to `v3.1.4` (dates spanning August 2026 to December 2026).\n* **Categories:** The releases span various maintenance categories including features, bug fixes, deprecations, security patches, performance improvements, and observability enhancements.\n* **Subsystems Impacted:** Key subsystems updated across these releases include the batch indexer, telemetry pipeline, retry scheduler, ingestion gateway, span attribute sanitizer, token budget guard, query planner, trace exporter, artifact cache, cursor pagination API, schema validator, and webhook dispatcher.\n* **Key Themes:** Focus areas across the release cycle involved memory stabilization during wide historical backfills, mitigating cold-start overhead, hardening telemetry and diagnostic attributes, improving error classification and contract stability, and enforcing strict validation modes during rolling deployments."
+    },
+    "after": {
+      "mode": "after",
+      "conversation_id": "page-one-loop-after-2aecb88e",
+      "provider_name": "openai-compatible",
+      "model_name": "gemini-3.5-flash-lite",
+      "token_count_source": "provider",
+      "dataset_size": 30,
+      "page_size": 5,
+      "max_steps": 20,
+      "completed": true,
+      "stop_reason": "completed",
+      "tool_calls": 1,
+      "model_calls": 2,
+      "unique_entries": 30,
+      "duplicate_entries": 0,
+      "input_tokens": 1299,
+      "output_tokens": 363,
+      "total_tokens": 1662,
+      "max_context_chars": 3354,
+      "ignored_arg_calls": 0,
+      "circuit_breaker_trips": 0,
+      "wall_time_ms": 2840.91,
+      "summary": "All 30 release notes have been successfully retrieved and archived. \n\n### Archive Summary (Total: 30 items)\n\n* **Version 2.0.x (rn-001 to rn-005):** Focused on foundational core components\u2014eliminating the batch indexer, hardening the telemetry pipeline, standardizing retry schedulers, and refactoring both the ingestion gateway and batch indexer.\n* **Version 2.1.x (rn-006 to rn-010):** Introduced span attribute sanitization standardization, token budget guard hardening, and repeated streamlining of the query planner and retry scheduler.\n* **Version 2.2.x (rn-011 to rn-015):** Addressed trace exporter refactoring, span attribute sanitization refactoring, artifact cache standardization, cursor pagination API standardization, and batch indexer refactoring.\n* **Version 2.3.x (rn-016 to rn-020):** Ingestion gateway hardening, span attribute sanitizer elimination, artifact cache and telemetry pipeline tightening, and token budget guard elimination.\n* **Version 3.0.x (rn-021 to rn-025):** Major version transition (v3.0.0) reducing the artifact cache, refactoring schema validators, stabilizing retry schedulers and batch indexers, and eliminating the ingestion gateway.\n* **Version 3.1.x (rn-026 to rn-030):** Automated webhook dispatchers, introduction/elimination/re-introduction of query planners, span attribute sanitizers, and token budget guards."
+    }
+  }
+}

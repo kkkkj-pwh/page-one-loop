@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from .completion_gate import CompletionVerdict, evaluate_completion
 from .config import RunConfig, RunMode
 from .llm import (
     FinalSummaryAction,
@@ -137,6 +138,7 @@ class ArchivistAgent:
         completed = False
         stop_reason = "max_steps_exceeded"
         summary = ""
+        gate_verdict: CompletionVerdict | None = None
 
         started = time.perf_counter()
 
@@ -216,8 +218,25 @@ class ArchivistAgent:
 
                 if isinstance(decision.action, FinalSummaryAction):
                     summary = decision.action.text
-                    completed = True
-                    stop_reason = "completed"
+                    if is_after:
+                        gate_verdict = evaluate_completion(
+                            unique_entries=len(archive),
+                            expected_total=self.api.total_count,
+                            last_next_cursor=next_cursor,
+                            ignored_arg_calls=ignored_arg_calls,
+                            tool_calls=tool_calls,
+                            summary_text=summary,
+                            cursor_known=has_fetched_once,
+                        )
+                        if gate_verdict.passed:
+                            completed = True
+                            stop_reason = "completed"
+                        else:
+                            completed = False
+                            stop_reason = "false_completion_blocked"
+                    else:
+                        completed = True
+                        stop_reason = "completed"
                     break
 
                 assert isinstance(decision.action, ToolCallAction)
@@ -385,19 +404,36 @@ class ArchivistAgent:
 
             elapsed_ms = (time.perf_counter() - started) * 1000.0
 
-            root_span.set_attributes(
-                {
-                    "gen_ai.usage.input_tokens": total_input_tokens,
-                    "gen_ai.usage.output_tokens": total_output_tokens,
-                    "archivist.completed": completed,
-                    "archivist.stop_reason": stop_reason,
-                    "archivist.tool_calls": tool_calls,
-                    "archivist.model_calls": model_calls,
-                    "archivist.unique_entries": len(archive),
-                    "archivist.duplicate_entries": duplicate_entries,
-                }
-            )
-            if not completed:
+            root_end_attrs: dict[str, Any] = {
+                "gen_ai.usage.input_tokens": total_input_tokens,
+                "gen_ai.usage.output_tokens": total_output_tokens,
+                "archivist.completed": completed,
+                "archivist.stop_reason": stop_reason,
+                "archivist.tool_calls": tool_calls,
+                "archivist.model_calls": model_calls,
+                "archivist.unique_entries": len(archive),
+                "archivist.duplicate_entries": duplicate_entries,
+            }
+            if gate_verdict is not None:
+                root_end_attrs["archivist.gate.passed"] = gate_verdict.passed
+                root_end_attrs["archivist.gate.violations"] = ",".join(
+                    gate_verdict.violations
+                )
+                root_end_attrs["archivist.gate.coverage_ratio"] = round(
+                    gate_verdict.coverage_ratio, 4
+                )
+                if gate_verdict.claimed_count_hint is not None:
+                    root_end_attrs["archivist.gate.claimed_count_hint"] = (
+                        gate_verdict.claimed_count_hint
+                    )
+            root_span.set_attributes(root_end_attrs)
+            if gate_verdict is not None and not gate_verdict.passed:
+                root_span.set_error(
+                    "FalseCompletionError",
+                    "Completion gate blocked premature summary: "
+                    + ", ".join(gate_verdict.violations),
+                )
+            elif not completed:
                 root_span.set_error(
                     stop_reason,
                     f"Archivist run did not complete: {stop_reason}",
